@@ -455,6 +455,28 @@ function bindPills(el) {
   );
 }
 
+// Bind every matching element on the page; handlers get (element, event)
+function onClick(sel, fn) {
+  document.querySelectorAll(sel).forEach((b) => b.addEventListener("click", (e) => fn(b, e)));
+}
+function onChange(sel, fn) {
+  document.querySelectorAll(sel).forEach((b) => b.addEventListener("change", (e) => fn(b, e)));
+}
+// Shared "done" checkbox: trip[key][id].done, id comes from data-<attr>
+function bindDone(key, attr) {
+  onChange(`[data-${attr}]`, (cb) => store.updateTrip(currentTripId, { [`${key}.${cb.dataset[attr]}.done`]: cb.checked }));
+}
+// ✏️ / 🗑️ buttons of one list row in trip[key]
+function bindRowButtons(key, editAttr, delAttr, openEdit) {
+  onClick(`[data-${editAttr}]`, (b) => openEdit(b.dataset[editAttr]));
+  onClick(`[data-${delAttr}]`, async (b) => {
+    const id = b.dataset[delAttr];
+    const it = (trip[key] || {})[id];
+    if (!it || !confirm(`刪除「${it.name}」？`)) return;
+    await store.updateTrip(currentTripId, { [`${key}.${id}`]: DELETE });
+  });
+}
+
 // 24 小時制時間選單（小時 + 每 5 分鐘）
 function timeSelects(idPrefix, value) {
   const [h, m] = (value || ":").split(":");
@@ -597,9 +619,7 @@ function renderHome() {
     </div>
     <button class="fab" id="fab-new" title="新增旅行">＋</button>`;
   bindTopbar();
-  document.querySelectorAll(".trip-card").forEach((c) =>
-    c.addEventListener("click", () => nav("#/t/" + c.dataset.id + "/home"))
-  );
+  onClick(".trip-card", (c) => nav("#/t/" + c.dataset.id + "/home"));
   document.getElementById("fab-new").addEventListener("click", openNewTripModal);
   document.getElementById("open-link")?.addEventListener("click", openTripLinkModal);
 }
@@ -729,9 +749,7 @@ function renderTrip(tab) {
     <div class="page">${modeNotice()}${body}</div>
     ${fabFor(tab)}`;
   bindTopbar();
-  document.querySelectorAll(".tab").forEach((b) =>
-    b.addEventListener("click", () => nav(`#/t/${currentTripId}/${b.dataset.tab}`))
-  );
+  onClick(".tab", (b) => nav(`#/t/${currentTripId}/${b.dataset.tab}`));
   bindTripPage(tab);
   saveTripImagesOffline();
 }
@@ -842,13 +860,11 @@ function bindCover() {
   };
   document.getElementById("cover-go").addEventListener("click", goDay);
   document.getElementById("cover-today")?.addEventListener("click", goDay);
-  document.querySelectorAll("[data-cover-go]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const [tab, sub] = b.dataset.coverGo.split(":");
-      if (tab === "outline" && sub) view.outlineTab = sub;
-      nav(`#/t/${currentTripId}/${tab}`);
-    })
-  );
+  onClick("[data-cover-go]", (b) => {
+    const [tab, sub] = b.dataset.coverGo.split(":");
+    if (tab === "outline" && sub) view.outlineTab = sub;
+    nav(`#/t/${currentTripId}/${tab}`);
+  });
   document.getElementById("cover-edit").addEventListener("click", openCoverModal);
 }
 
@@ -1018,12 +1034,8 @@ function openTransitModal(editId) {
 function bindFlight() {
   document.getElementById("edit-info").addEventListener("click", openTripInfoModal);
   document.getElementById("transit-add")?.addEventListener("click", () => openTransitModal());
-  document.querySelectorAll("[data-edittransit]").forEach((b) =>
-    b.addEventListener("click", () => openTransitModal(b.dataset.edittransit))
-  );
-  document.querySelectorAll("[data-pax]").forEach((b) =>
-    b.addEventListener("click", () => openPaxModal(b.dataset.pax))
-  );
+  onClick("[data-edittransit]", (b) => openTransitModal(b.dataset.edittransit));
+  onClick("[data-pax]", (b) => openPaxModal(b.dataset.pax));
   document.getElementById("share-trip").addEventListener("click", async () => {
     // 專屬連結：旅伴打開只看到這一個行程
     const url = location.origin + location.pathname + "?trip=" + currentTripId + "#/t/" + currentTripId + "/home";
@@ -1475,82 +1487,40 @@ function pageBag() {
 
 function bindBag() {
   // 行李｜採購 切換
-  document.querySelectorAll("[data-bagtab]").forEach((b) =>
-    b.addEventListener("click", () => {
-      view.bagTab = b.dataset.bagtab;
-      localStorage.setItem("tp-bagtab-" + currentTripId, view.bagTab); // remember on this device
-      render();
-    })
-  );
-  document.querySelectorAll("[data-person]").forEach((b) =>
-    b.addEventListener("click", () => {
-      view.bagPerson = b.dataset.person;
-      render();
-    })
-  );
+  onClick("[data-bagtab]", (b) => {
+    view.bagTab = b.dataset.bagtab;
+    localStorage.setItem("tp-bagtab-" + currentTripId, view.bagTab); // remember on this device
+    render();
+  });
+  onClick("[data-person]", (b) => {
+    view.bagPerson = b.dataset.person;
+    render();
+  });
   document.getElementById("bag-manage").addEventListener("click", () => {
     view.bagManage = !view.bagManage;
     render();
   });
-  // ---- 採購清單模式 ----
   if (view.bagTab === "shop") {
-    document.querySelectorAll("[data-shopid]").forEach((cb) =>
-      cb.addEventListener("change", async () => {
-        await store.updateTrip(currentTripId, { [`shopping.${cb.dataset.shopid}.done`]: cb.checked });
-      })
-    );
-    document.querySelectorAll("[data-shopedit]").forEach((b) =>
-      b.addEventListener("click", () => openShopItemModal(b.dataset.shopedit))
-    );
-    document.querySelectorAll("[data-shopdel]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const it = (trip.shopping || {})[b.dataset.shopdel];
-        if (!it || !confirm(`刪除「${it.name}」？`)) return;
-        await store.updateTrip(currentTripId, { [`shopping.${b.dataset.shopdel}`]: DELETE });
-      })
-    );
-    return; // 下面是行李模式的綁定
-  }
-  // ---- 吃喝模式 ----
-  if (view.bagTab === "food") {
-    document.querySelectorAll("[data-foodid]").forEach((cb) =>
-      cb.addEventListener("change", async () => {
-        await store.updateTrip(currentTripId, { [`food.${cb.dataset.foodid}.done`]: cb.checked });
-      })
-    );
-    document.querySelectorAll("[data-foodedit]").forEach((b) =>
-      b.addEventListener("click", () => openFoodModal(b.dataset.foodedit))
-    );
-    document.querySelectorAll("[data-fooddel]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const it = (trip.food || {})[b.dataset.fooddel];
-        if (!it || !confirm(`刪除「${it.name}」？`)) return;
-        await store.updateTrip(currentTripId, { [`food.${b.dataset.fooddel}`]: DELETE });
-      })
-    );
+    bindDone("shopping", "shopid");
+    bindRowButtons("shopping", "shopedit", "shopdel", openShopItemModal);
     return;
   }
-  document.querySelectorAll(".lug-item input[type=checkbox]").forEach((cb) =>
-    cb.addEventListener("change", async () => {
-      const it = (trip.luggage || {})[cb.dataset.id];
-      if (!it) return;
-      const person = view.bagPerson;
-      const checked = { ...(it.checked || {}) };
-      if (cb.checked) checked[person] = true;
-      else delete checked[person];
-      await store.updateTrip(currentTripId, { [`luggage.${cb.dataset.id}.checked`]: checked });
-    })
-  );
-  document.querySelectorAll("[data-edit]").forEach((b) =>
-    b.addEventListener("click", () => openBagItemModal(b.dataset.edit))
-  );
-  document.querySelectorAll("[data-del]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      const it = (trip.luggage || {})[b.dataset.del];
-      if (!it || !confirm(`刪除「${it.name}」？`)) return;
-      await store.updateTrip(currentTripId, { [`luggage.${b.dataset.del}`]: DELETE });
-    })
-  );
+  if (view.bagTab === "food") {
+    bindDone("food", "foodid");
+    bindRowButtons("food", "foodedit", "fooddel", openFoodModal);
+    return;
+  }
+  // Packing list: checked per person, unlike shopping / food above
+  onChange(".lug-item input[type=checkbox]", async (cb) => {
+    const it = (trip.luggage || {})[cb.dataset.id];
+    if (!it) return;
+    const person = view.bagPerson;
+    const checked = { ...(it.checked || {}) };
+    if (cb.checked) checked[person] = true;
+    else delete checked[person];
+    await store.updateTrip(currentTripId, { [`luggage.${cb.dataset.id}.checked`]: checked });
+  });
+  bindRowButtons("luggage", "edit", "del", openBagItemModal);
 }
 
 function openBagItemModal(editId) {
@@ -1687,12 +1657,10 @@ function planSwitch(d, withAlert = true) {
 }
 // Usable in view mode and offline, like the packing checkboxes
 function bindPlanSwitch() {
-  document.querySelectorAll("[data-planday]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      if (b.classList.contains("active")) return;
-      await store.updateTrip(currentTripId, { [`days.${b.dataset.planday}.activePlan`]: b.dataset.plan });
-    })
-  );
+  onClick("[data-planday]", async (b) => {
+    if (b.classList.contains("active")) return;
+    await store.updateTrip(currentTripId, { [`days.${b.dataset.planday}.activePlan`]: b.dataset.plan });
+  });
 }
 
 // ---- 行程簡圖（旅行團式總覽）----
@@ -2242,48 +2210,32 @@ function pageOutline() {
 function bindOutline() {
   bindPlanSwitch();
   const goTab = (k) => { view.outlineTab = k; render(); window.scrollTo(0, 0); };
-  document.querySelectorAll("[data-outlinetab]").forEach((b) =>
-    b.addEventListener("click", () => goTab(b.dataset.outlinetab))
-  );
+  onClick("[data-outlinetab]", (b) => goTab(b.dataset.outlinetab));
   document.getElementById("todo-next")?.addEventListener("click", () => goTab("todo"));
   document.getElementById("todo-done-fold")?.addEventListener("toggle", (e) => { view.todoDoneOpen = e.target.open; });
-  document.querySelectorAll("[data-editday]").forEach((b) =>
-    b.addEventListener("click", () => openDayModal(b.dataset.editday))
-  );
+  onClick("[data-editday]", (b) => openDayModal(b.dataset.editday));
   const hasRoute = (trip.route || []).length > 0;
-  document.querySelectorAll("[data-spot]").forEach((b) =>
-    b.addEventListener("click", () => {
-      if (hasRoute) {
-        // 簡圖模式：點地點直接開 Google Maps（新分頁/App）
-        window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(b.dataset.spot), "_blank", "noopener");
-        return;
-      }
-      view.mapQuery = b.dataset.spot;
-      render();
-      // 手機上地圖在下方，切換後捲到地圖
-      if (window.innerWidth < 860) {
-        const mp = document.querySelector(".map-panel");
-        if (mp) mp.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    })
-  );
+  onClick("[data-spot]", (b) => {
+    if (hasRoute) {
+      // 簡圖模式：點地點直接開 Google Maps（新分頁/App）
+      window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(b.dataset.spot), "_blank", "noopener");
+      return;
+    }
+    view.mapQuery = b.dataset.spot;
+    render();
+    // 手機上地圖在下方，切換後捲到地圖
+    if (window.innerWidth < 860) {
+      const mp = document.querySelector(".map-panel");
+      if (mp) mp.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
   document.getElementById("todo-add")?.addEventListener("click", () => openTodoModal());
-  document.querySelectorAll("[data-todotoggle]").forEach((cb) =>
-    cb.addEventListener("change", async () => {
-      await store.updateTrip(currentTripId, { [`todos.${cb.dataset.todotoggle}.done`]: cb.checked });
-    })
-  );
-  document.querySelectorAll("[data-edittodo]").forEach((b) =>
-    b.addEventListener("click", () => openTodoModal(b.dataset.edittodo))
-  );
+  bindDone("todos", "todotoggle");
+  onClick("[data-edittodo]", (b) => openTodoModal(b.dataset.edittodo));
   document.getElementById("note-add")?.addEventListener("click", () => openNoteModal());
-  document.querySelectorAll("[data-editnote]").forEach((b) =>
-    b.addEventListener("click", (e) => { e.preventDefault(); openNoteModal(b.dataset.editnote); })
-  );
+  onClick("[data-editnote]", (b, e) => { e.preventDefault(); openNoteModal(b.dataset.editnote); });
   document.getElementById("stay-add")?.addEventListener("click", () => openStayModal());
-  document.querySelectorAll("[data-editstay]").forEach((b) =>
-    b.addEventListener("click", () => openStayModal(b.dataset.editstay))
-  );
+  onClick("[data-editstay]", (b) => openStayModal(b.dataset.editstay));
   document.getElementById("route-edit")?.addEventListener("click", openRouteModal);
   if (view.outlineTab !== "plan") return;
   initRouteMap();
@@ -2650,21 +2602,15 @@ function pageDay() {
 function bindDay() {
   bindPlanSwitch();
   fillWx(dayList().find((d) => d.id === view.schedDay));
-  document.querySelectorAll("[data-schedday]").forEach((b) =>
-    b.addEventListener("click", () => {
-      view.schedDay = b.dataset.schedday;
-      render();
-    })
-  );
-  document.querySelectorAll("[data-editsched]").forEach((b) =>
-    b.addEventListener("click", () => openSchedModal(b.dataset.editsched))
-  );
-  document.querySelectorAll("[data-delsched]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      if (!confirm("刪除這筆行程？")) return;
-      await store.updateTrip(currentTripId, { [`sched.${b.dataset.delsched}`]: DELETE });
-    })
-  );
+  onClick("[data-schedday]", (b) => {
+    view.schedDay = b.dataset.schedday;
+    render();
+  });
+  onClick("[data-editsched]", (b) => openSchedModal(b.dataset.editsched));
+  onClick("[data-delsched]", async (b) => {
+    if (!confirm("刪除這筆行程？")) return;
+    await store.updateTrip(currentTripId, { [`sched.${b.dataset.delsched}`]: DELETE });
+  });
 }
 
 function openSchedModal(editId) {
@@ -2849,9 +2795,7 @@ function pageMoney() {
 }
 
 function bindMoney() {
-  document.querySelectorAll("[data-exp]").forEach((d) =>
-    d.addEventListener("click", () => openExpenseModal(d.dataset.exp))
-  );
+  onClick("[data-exp]", (d) => openExpenseModal(d.dataset.exp));
 }
 
 function openExpenseModal(editId) {
