@@ -1709,10 +1709,8 @@ function initRouteMap() {
     });
 }
 
-// 地點查詢連結：Google Maps 與 Naver Map（單趟旅行可用 mapLinks.naver=false 隱藏 Naver）
+// 地點查詢連結：Google Maps
 function gmapUrl(q) { return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`; }
-function nmapUrl(q) { return `https://map.naver.com/p/search/${encodeURIComponent(q)}`; }
-function showNaverMaps() { return trip?.mapLinks?.naver !== false; }
 function spotList(d) { return Array.isArray(d.spots) ? d.spots : d.spots ? [d.spots] : []; }
 function dayTravelers(d) { return Array.isArray(d.travelers) ? d.travelers : []; }
 
@@ -2107,8 +2105,7 @@ function mapEmbed(query) {
   return `
     <iframe class="map-frame" src="${src}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
     <div class="map-hint">📍 ${esc(q)}（點行程裡的地點可切換）</div>
-    <a class="map-open-link" href="${gmapUrl(q)}" target="_blank" rel="noopener">在 Google Maps App 開啟 →</a>
-    ${showNaverMaps() ? `<a class="map-open-link" href="${nmapUrl(q)}" target="_blank" rel="noopener">在 Naver Map 開啟 →</a>` : ""}`;
+    <a class="map-open-link" href="${gmapUrl(q)}" target="_blank" rel="noopener">在 Google Maps App 開啟 →</a>`;
 }
 
 function pageOutline() {
@@ -2143,7 +2140,7 @@ function pageOutline() {
             <div>${spotList(d)
               .map(
                 (s) =>
-                  `<span class="spot-wrap"><button class="spot-chip ${view.mapQuery === s ? "active" : ""}" data-spot="${esc(s)}">📍 ${esc(s)}</button>${showNaverMaps() ? `<a class="spot-naver" href="${nmapUrl(s)}" target="_blank" rel="noopener" title="在 Naver Map 開啟：${esc(s)}">N</a>` : ""}</span>`
+                  `<span class="spot-wrap"><button class="spot-chip ${view.mapQuery === s ? "active" : ""}" data-spot="${esc(s)}">📍 ${esc(s)}</button></span>`
               )
               .join("")}</div>
           </div>`
@@ -2160,7 +2157,7 @@ function pageOutline() {
         <div class="rt-legend">${routePoints()
           .map((p, i) => `<span class="rt-leg-item"><b>${i + 1}</b>${esc(p.name)}${p.d ? `<i>・${esc(p.d)}</i>` : ""}</span>`)
           .join("")}</div>
-        <div class="map-hint">實線＝移動路線、虛線＝一日遊/飛行段。點 📍 開 Google Maps${showNaverMaps() ? "、點 N 開 Naver Map" : ""}。</div>
+        <div class="map-hint">實線＝移動路線、虛線＝一日遊/飛行段。點 📍 開 Google Maps。</div>
       </div>`
     : `<div class="card">${mapEmbed(view.mapQuery)}<button class="edit-btn" id="route-edit" style="margin-top:8px">🗺️ 建立行程簡圖</button></div>`;
   // "plan" view: next-todo line → phases → day outline + map (todos / notes / stays live in their own sub tabs)
@@ -2485,9 +2482,7 @@ function schedCard(r) {
     ${r.note ? `<div class="sc-note">${esc(r.note)}</div>` : ""}
     ${
       r.place || schedLink(r, "")
-        ? `<div class="sc-navrow">${r.place ? `<a class="sc-nav" href="${gmapUrl(r.place)}" target="_blank" rel="noopener">🧭 地圖導航</a>` : ""}${schedLink(r, "sc-nav sc-link")}${
-            r.place && showNaverMaps() ? `<a class="sc-nav sc-naver" href="${nmapUrl(r.place)}" target="_blank" rel="noopener" title="Naver Map">N</a>` : ""
-          }</div>`
+        ? `<div class="sc-navrow">${r.place ? `<a class="sc-nav" href="${gmapUrl(r.place)}" target="_blank" rel="noopener">🧭 地圖導航</a>` : ""}${schedLink(r, "sc-nav sc-link")}</div>`
         : ""
     }
   </div>`;
@@ -2507,7 +2502,7 @@ function schedTable(list) {
                     <td class="s-time">${esc(r.time || "—")}</td>
                     <td class="s-act">${esc(r.act || "")}${statusBadge(r.status)}${
                       r.place
-                        ? ` <a class="s-map" href="${gmapUrl(r.place)}" target="_blank" rel="noopener" title="在 Google Maps 開啟：${esc(r.place)}">📍</a>${showNaverMaps() ? `<a class="s-map s-naver" href="${nmapUrl(r.place)}" target="_blank" rel="noopener" title="在 Naver Map 開啟：${esc(r.place)}">N</a>` : ""}`
+                        ? ` <a class="s-map" href="${gmapUrl(r.place)}" target="_blank" rel="noopener" title="在 Google Maps 開啟：${esc(r.place)}">📍</a>`
                         : ""
                     }</td>
                     <td class="s-trans">${esc(r.stay || "")}</td>
