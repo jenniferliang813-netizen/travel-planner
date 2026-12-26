@@ -250,7 +250,7 @@ const view = {
   todoDoneOpen: false, // 待辦頁「已完成」摺疊區是否展開
   todayScrolled: false, // 旅途中進大綱頁只自動捲到「今天」一次
   mapQuery: null, // 大綱頁目前地圖查詢字
-  schedDay: null, // 每日行程頁目前選的天（dayId 或 "all"）
+  schedDay: null, // 每日行程頁目前選的天（dayId 或 "orphan"）
 };
 
 const TABS = [
@@ -375,11 +375,8 @@ const getUser = () => localStorage.getItem(userKey(currentTripId)) || "";
 const setUser = (name) => localStorage.setItem(userKey(currentTripId), name);
 
 function ensureUser() {
-  if (!trip) return true;
   const me = getUser();
-  if (me && (trip.members || []).includes(me)) return true;
-  openUserPicker();
-  return false;
+  if (!me || !(trip.members || []).includes(me)) openUserPicker();
 }
 
 function openUserPicker() {
@@ -506,9 +503,7 @@ function render() {
     bindTopbar();
     return;
   }
-  if (!ensureUser()) {
-    // 先渲染底層畫面，modal 蓋在上面
-  }
+  ensureUser(); // may open the "who are you" modal on top of the page
   renderTrip(tab);
 }
 
@@ -1456,7 +1451,6 @@ function pageBag() {
   const groups = cats
     .map((cat) => {
       const list = items.filter((it) => (it.cat || "其他") === cat);
-      if (!list.length) return "";
       return `<div class="card">
         <div class="card-head"><h2>${esc(cat)}</h2><span class="sub">${list.filter((i) => i.checked && i.checked[person]).length}/${list.length}</span></div>
         ${list
@@ -2731,7 +2725,7 @@ function openSchedModal(editId) {
     return;
   }
   const planKeys = [...new Set(days.flatMap((d) => Object.keys(d.plans || {})))].sort();
-  const defaultDay = r ? r.dayId : view.schedDay !== "all" && view.schedDay !== "orphan" ? view.schedDay : days[0]?.id;
+  const defaultDay = r ? r.dayId : view.schedDay !== "orphan" ? view.schedDay : days[0]?.id;
   openModal(`
     <h3>${r ? "編輯行程" : "新增行程"}</h3>
     <div class="field"><label>哪一天</label>
@@ -3003,8 +2997,7 @@ function openExpenseModal(editId) {
     $app.innerHTML = `<div class="page"><div class="notice">⚠️ 連線 Firebase 失敗：${esc(err.message)}<br/>請檢查 firebase-config.js 的內容是否貼對。</div></div>`;
     return;
   }
-  store.subscribeTrips((list, err) => {
-    if (err) lastError = "讀取旅行列表失敗：" + (err.code || err.message);
+  store.subscribeTrips((list) => {
     trips = list;
     if (!parseRoute().tripId) render();
   });
