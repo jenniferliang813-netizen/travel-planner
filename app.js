@@ -239,6 +239,7 @@ let trip = null; // 目前旅行的完整資料
 let tripUnsub = null;
 let currentTripId = null;
 let lastError = "";
+const offlineSaved = new Set(); // trips whose thumbnails were cached this page load (see saveTripImagesOffline)
 
 // 頁面內暫存（切頁籤不重置資料，只是顯示狀態）
 const view = {
@@ -3019,7 +3020,6 @@ function openExpenseModal(editId) {
 
 // Save this trip's own thumbnails (food/shopping) into the offline cache once per page load,
 // so they show offline even if nobody opened those tabs. Same cache name as sw.js IMG_CACHE.
-const offlineSaved = new Set();
 function saveTripImagesOffline() {
   if (!trip || !isOnline || !("caches" in window) || offlineSaved.has(currentTripId)) return;
   offlineSaved.add(currentTripId);
