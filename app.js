@@ -452,6 +452,7 @@ function timeSelects(idPrefix, value) {
   const [h, m] = (value || ":").split(":");
   const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
   const mins = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+  if (m && !mins.includes(m)) mins.push(m), mins.sort(); // keep exact train/bus minutes (08:39) when editing
   return `<div class="field-row">
     <select id="${idPrefix}-h"><option value="">-- 時</option>${hours
       .map((x) => `<option ${x === h ? "selected" : ""}>${x}</option>`)
@@ -1675,8 +1676,44 @@ function openShopItemModal(editId) {
 // ---------------------------------------------------------------------
 function dayList() {
   return Object.entries(trip.days || {})
-    .map(([id, d]) => ({ id, ...d }))
+    .map(([id, d]) => ({ id, ...d, ...pickPlanFields((d.plans || {})[activePlanKey(d)]) }))
     .sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+}
+
+// ---- 同一天的 A/B 方案（選填）----
+// day.plans = { a: {label, title, milestone, plan, transport, spots, alert}, b: {...} }, day.activePlan = "a"
+// sched rows and route points may carry plan:"a" (route points also need dayId); no plan = shared by all variants.
+// activePlan lives in the trip document, so every traveller sees the same choice.
+const PLAN_FIELDS = ["title", "milestone", "plan", "transport", "spots"];
+function activePlanKey(d) {
+  const keys = Object.keys((d && d.plans) || {}).sort();
+  return keys.includes(d?.activePlan) ? d.activePlan : keys[0] || "";
+}
+function pickPlanFields(p) {
+  return Object.fromEntries(PLAN_FIELDS.filter((f) => p && p[f] !== undefined).map((f) => [f, p[f]]));
+}
+function inActivePlan(item) {
+  const d = (trip.days || {})[item.dayId];
+  return !item.plan || !d?.plans?.[item.plan] || item.plan === activePlanKey(d);
+}
+function routePoints() { return (trip?.route || []).filter(inActivePlan); }
+function planSwitch(d, withAlert = true) {
+  if (!d || !d.plans) return "";
+  const cur = activePlanKey(d);
+  const alertText = withAlert ? d.plans[cur]?.alert : "";
+  return `<div class="plan-switch" role="group" aria-label="Day ${d.n} 方案切換">${Object.keys(d.plans).sort()
+    .map((k) => `<button class="plan-btn ${k === cur ? "active" : ""}" aria-pressed="${k === cur}" data-planday="${d.id}" data-plan="${k}">
+      <b>${k === cur ? "✓ " : ""}${k.toUpperCase()} 方案</b><small>${esc(d.plans[k].label || "")}</small></button>`)
+    .join("")}</div>${alertText ? `<div class="plan-alert">${linkify(alertText)}</div>` : ""}`;
+}
+// Usable in view mode and offline, like the packing checkboxes
+function bindPlanSwitch() {
+  document.querySelectorAll("[data-planday]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (b.classList.contains("active")) return;
+      await store.updateTrip(currentTripId, { [`days.${b.dataset.planday}.activePlan`]: b.dataset.plan });
+    })
+  );
 }
 
 // ---- 行程簡圖（旅行團式總覽）----
@@ -1701,7 +1738,7 @@ function ensureLeaflet() {
 
 function initRouteMap() {
   const el = document.getElementById("route-map");
-  const pts = trip && trip.route ? trip.route : [];
+  const pts = routePoints();
   if (!el || !pts.length) return;
   ensureLeaflet()
     .then(() => {
@@ -2105,7 +2142,7 @@ function openRouteModal() {
     <p class="form-hint">照移動順序排列。「一日遊」點會用虛線從前一個住宿點拉出去。</p>
     <div class="rt-edit-list">${pts.length ? pts.map((p, i) => `<div class="rt-edit-row">
       <span class="rt-dot ${p.side ? "side" : ""}" style="position:static">${i + 1}</span>
-      <div class="rt-edit-text"><b>${esc(p.name)}</b><small>${esc([p.d, p.t].filter(Boolean).join("・"))}</small></div>
+      <div class="rt-edit-text"><b>${esc(p.name)}</b><small>${esc([p.plan && `${p.plan.toUpperCase()} 方案`, p.d, p.t].filter(Boolean).join("・"))}</small></div>
       <button class="mini-btn" data-up="${i}" ${i ? "" : "disabled"} title="上移">↑</button>
       <button class="mini-btn" data-down="${i}" ${i < pts.length - 1 ? "" : "disabled"} title="下移">↓</button>
       <button class="mini-btn" data-edit="${i}" title="編輯">✏️</button>
@@ -2168,6 +2205,7 @@ function openRoutePointModal(idx) {
       if (t) np.t = t;
       if (el.querySelector("#rp-side").checked) np.side = true;
       if (el.querySelector("#rp-fly").checked) np.fly = true;
+      if (p.plan) { np.plan = p.plan; np.dayId = p.dayId; } // keep A/B variant on edit
       if (idx >= 0) pts[idx] = np;
       else pts.push(np);
       await store.updateTrip(currentTripId, { route: pts });
@@ -2205,6 +2243,7 @@ function pageOutline() {
               </div>
               <button class="edit-btn" data-editday="${d.id}">編輯</button>
             </div>
+            ${planSwitch(d)}
             ${d.milestone ? `<div class="day-milestone">${esc(d.milestone)}</div>` : ""}
             ${dayTravelers(d).length ? `<div class="day-travelers">${dayTravelers(d)
               .map((name) => `<span>👤 ${esc(name)}</span>`)
@@ -2229,8 +2268,9 @@ function pageOutline() {
   const mapCard = hasRoute
     ? `<div class="card">
         <div class="card-head"><h2>🗺️ 行程簡圖</h2><button class="edit-btn" id="route-edit">編輯</button></div>
+        ${days.map((d) => (d.plans ? `<div class="plan-map-label">Day ${d.n} 路線</div>${planSwitch(d, false)}` : "")).join("")}
         <div id="route-map" class="map-frame"></div>
-        <div class="rt-legend">${trip.route
+        <div class="rt-legend">${routePoints()
           .map((p, i) => `<span class="rt-leg-item"><b>${i + 1}</b>${esc(p.name)}${p.d ? `<i>・${esc(p.d)}</i>` : ""}</span>`)
           .join("")}</div>
         <div class="map-hint">實線＝移動路線、虛線＝一日遊/飛行段。點 📍 開 Google Maps${showNaverMaps() ? "、點 N 開 Naver Map" : ""}。</div>
@@ -2244,6 +2284,7 @@ function pageOutline() {
 }
 
 function bindOutline() {
+  bindPlanSwitch();
   const goTab = (k) => { view.outlineTab = k; render(); window.scrollTo(0, 0); };
   document.querySelectorAll("[data-outlinetab]").forEach((b) =>
     b.addEventListener("click", () => goTab(b.dataset.outlinetab))
@@ -2331,10 +2372,12 @@ function openTodoModal(editId) {
 }
 
 function openDayModal(editId) {
-  const d = editId ? (trip.days || {})[editId] : null;
+  const raw = editId ? (trip.days || {})[editId] : null;
+  const planKey = activePlanKey(raw);
+  const d = raw ? { ...raw, ...pickPlanFields(raw.plans?.[planKey]) } : null; // with plans: edits go to the plan on screen
   const nextN = Math.max(0, ...dayList().map((x) => x.n ?? 0)) + 1;
   openModal(`
-    <h3>${d ? `編輯 Day ${d.n}` : `新增 Day ${nextN}`}</h3>
+    <h3>${d ? `編輯 Day ${d.n}${planKey ? `（${planKey.toUpperCase()} 方案）` : ""}` : `新增 Day ${nextN}`}</h3>
     <div class="field-row">
       <div class="field"><label>第幾天</label><input id="dy-n" type="number" min="1" value="${d ? d.n : nextN}" /></div>
       <div class="field"><label>日期</label><input id="dy-date" type="date" value="${esc(d ? d.date || "" : "")}" /></div>
@@ -2377,8 +2420,7 @@ function openDayModal(editId) {
       const wxName = el.querySelector("#dywx-name").value.trim();
       const wxLL = wxPicker.get();
       if (wxName && !wxLL) return alert("天氣地點：請先搜尋並點選位置，或清空名稱改回自動");
-      await store.updateTrip(currentTripId, {
-        [`days.${editId || uid()}`]: {
+      const next = {
           n: (() => { const v = parseInt(el.querySelector("#dy-n").value, 10); return Number.isFinite(v) && v >= 1 ? v : nextN; })(),
           date: el.querySelector("#dy-date").value,
           title: el.querySelector("#dy-title").value.trim(),
@@ -2390,8 +2432,12 @@ function openDayModal(editId) {
           lodgingPlace: el.querySelector("#dy-lodge-place").value.trim(),
           ...(wxName ? { wx: { name: wxName, lat: wxLL.lat, lng: wxLL.lng } } : {}),
           spots,
-        },
-      });
+      };
+      if (planKey) {
+        next.activePlan = planKey;
+        next.plans = { ...raw.plans, [planKey]: { ...raw.plans[planKey], ...pickPlanFields(next) } };
+      }
+      await store.updateTrip(currentTripId, { [`days.${editId || uid()}`]: next });
       closeModal();
     });
   });
@@ -2444,7 +2490,7 @@ function routeHasDay(p, n) {
 }
 function wxPlaces(d) {
   if (d.wx && Number.isFinite(d.wx.lat)) return [{ name: d.wx.name, lat: d.wx.lat, lng: d.wx.lng }];
-  const pts = (trip.route || []).filter((p) => Number.isFinite(p.lat) && routeHasDay(p, d.n) && !/backup|備案/i.test(p.d));
+  const pts = routePoints().filter((p) => Number.isFinite(p.lat) && routeHasDay(p, d.n) && !/backup|備案/i.test(p.d));
   const base = pts.filter((p) => !p.side).pop();
   const side = pts.filter((p) => p.side).pop();
   return [base, side].filter(Boolean).slice(0, 2);
@@ -2559,6 +2605,7 @@ function fillWx(d) {
 function schedRows() {
   return Object.entries(trip.sched || {})
     .map(([id, r]) => ({ id, ...r }))
+    .filter(inActivePlan)
     // same/empty time → fall back to id so rows keep a stable order (Firestore map order isn't guaranteed)
     .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.id.localeCompare(b.id));
 }
@@ -2577,13 +2624,19 @@ function schedCard(r) {
     ${meta ? `<div class="sc-meta">${esc(meta)}</div>` : ""}
     ${r.note ? `<div class="sc-note">${esc(r.note)}</div>` : ""}
     ${
-      r.place
-        ? `<div class="sc-navrow"><a class="sc-nav" href="${gmapUrl(r.place)}" target="_blank" rel="noopener">🧭 地圖導航</a>${
-            showNaverMaps() ? `<a class="sc-nav sc-naver" href="${nmapUrl(r.place)}" target="_blank" rel="noopener" title="Naver Map">N</a>` : ""
+      r.place || schedLink(r, "")
+        ? `<div class="sc-navrow">${r.place ? `<a class="sc-nav" href="${gmapUrl(r.place)}" target="_blank" rel="noopener">🧭 地圖導航</a>` : ""}${schedLink(r, "sc-nav sc-link")}${
+            r.place && showNaverMaps() ? `<a class="sc-nav sc-naver" href="${nmapUrl(r.place)}" target="_blank" rel="noopener" title="Naver Map">N</a>` : ""
           }</div>`
         : ""
     }
   </div>`;
+}
+
+// Optional reference link on a schedule row (official timetable, trail map…)
+function schedLink(r, cls) {
+  if (!/^https?:\/\//.test(r.link || "")) return "";
+  return `<a class="${cls}" href="${esc(r.link)}" target="_blank" rel="noopener">🔗 ${esc(r.linkLabel || "參考連結")}</a>`;
 }
 
 // Table on wide screens, cards on phones (CSS picks one; both are in the DOM)
@@ -2599,7 +2652,7 @@ function schedTable(list) {
                     }</td>
                     <td class="s-trans">${esc(r.stay || "")}</td>
                     <td class="s-trans">${esc(r.trans || "")}</td>
-                    <td class="s-note">${esc(r.note || "")}</td>
+                    <td class="s-note">${esc(r.note || "")}${schedLink(r, "s-link")}</td>
                     <td class="s-ops"><button class="mini-btn" data-editsched="${r.id}">✏️</button><button class="mini-btn danger" data-delsched="${r.id}">🗑️</button></td>
                   </tr>`).join("")}</tbody>
   </table></div>`;
@@ -2634,6 +2687,7 @@ function pageDay() {
       <div class="card-head">
         <h2>${curDay ? `Day ${curDay.n}${curDay.date ? "・" + esc(curDay.date) : ""}${curDay.title ? "・" + esc(curDay.title) : ""}` : "未分類"}</h2>
       </div>
+      ${planSwitch(curDay)}
       ${wxCard(curDay)}
       ${curDay && curDay.lodging ? `<div class="d-row" style="margin-bottom:8px"><span class="d-ico">🏨</span><span>${esc(curDay.lodging)}</span></div>` : ""}
       ${
@@ -2649,6 +2703,7 @@ function pageDay() {
 }
 
 function bindDay() {
+  bindPlanSwitch();
   fillWx(dayList().find((d) => d.id === view.schedDay));
   document.querySelectorAll("[data-schedday]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -2674,6 +2729,7 @@ function openSchedModal(editId) {
     alert("請先到「行程大綱」頁新增天數");
     return;
   }
+  const planKeys = [...new Set(days.flatMap((d) => Object.keys(d.plans || {})))].sort();
   const defaultDay = r ? r.dayId : view.schedDay !== "all" && view.schedDay !== "orphan" ? view.schedDay : days[0]?.id;
   openModal(`
     <h3>${r ? "編輯行程" : "新增行程"}</h3>
@@ -2682,12 +2738,16 @@ function openSchedModal(editId) {
         .map((d) => `<option value="${d.id}" ${d.id === defaultDay ? "selected" : ""}>Day ${d.n}${d.title ? "・" + esc(d.title) : ""}</option>`)
         .join("")}</select>
     </div>
+    ${planKeys.length ? `<div class="field"><label>方案（只對有 A/B 方案的那天有效）</label><select id="sc-plan">
+      <option value="">各方案共用</option>${planKeys.map((k) => `<option value="${k}" ${r && r.plan === k ? "selected" : ""}>只在 ${k.toUpperCase()} 方案</option>`).join("")}
+    </select></div>` : ""}
     <div class="field"><label>時間（24 小時制）</label>${timeSelects("sc-time", r ? r.time : "")}</div>
     <div class="field"><label>行程內容 *</label><input id="sc-act" value="${esc(r ? r.act || "" : "")}" placeholder="例：築地市場吃早餐" /></div>
     <div class="field"><label>預計停留</label><input id="sc-stay" value="${esc(r ? r.stay || "" : "")}" placeholder="例：1.5 小時" /></div>
     <div class="field"><label>地點（填了會出現 📍 可開 Google Maps）</label><input id="sc-place" value="${esc(r ? r.place || "" : "")}" placeholder="例：Trinity College Dublin" /></div>
     <div class="field"><label>交通</label><input id="sc-trans" value="${esc(r ? r.trans || "" : "")}" placeholder="例：大江戶線 築地市場站" /></div>
     <div class="field"><label>備註</label><input id="sc-note" value="${esc(r ? r.note || "" : "")}" placeholder="例：週三公休" /></div>
+    <div class="field"><label>參考連結（選填，時刻表或官方地圖）</label><input id="sc-link" value="${esc(r ? r.link || "" : "")}" placeholder="https://" /></div>
     <div class="field"><label>狀態</label><select id="sc-status">
       ${["", ...Object.keys(STATUS_LABELS)]
         .map((status) => `<option value="${status}" ${status === (r ? r.status || "" : "") ? "selected" : ""}>${status || "已確認／不標示"}</option>`)
@@ -2703,6 +2763,8 @@ function openSchedModal(editId) {
       const act = el.querySelector("#sc-act").value.trim();
       if (!act) return alert("請填行程內容");
       const dayId = el.querySelector("#sc-day").value;
+      const link = el.querySelector("#sc-link").value.trim();
+      const plan = (trip.days || {})[dayId]?.plans ? el.querySelector("#sc-plan")?.value || "" : "";
       await store.updateTrip(currentTripId, {
         [`sched.${editId || uid()}`]: {
           dayId,
@@ -2713,6 +2775,9 @@ function openSchedModal(editId) {
           trans: el.querySelector("#sc-trans").value.trim(),
           note: el.querySelector("#sc-note").value.trim(),
           status: el.querySelector("#sc-status").value,
+          ...(plan ? { plan } : {}),
+          ...(link ? { link } : {}),
+          ...(link && r && r.linkLabel && r.link === link ? { linkLabel: r.linkLabel } : {}),
         },
       });
       view.schedDay = dayId;

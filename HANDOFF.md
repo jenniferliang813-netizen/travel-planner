@@ -35,6 +35,8 @@
 - 加到主畫面（v=28）：`manifest.webmanifest`＋`icons/`（由本機腳本產生的 PNG）。manifest **刻意不寫 `start_url`**，這樣旅伴從 `?trip=<id>` 分享連結加到主畫面時會保留該連結；另有 `localStorage["tp-locked-trip"]` 備援（只在主畫面 App 模式下採用）。
 - 封面頁（v=29）：進旅行後的第一個畫面是 `#/t/<id>/home`（頁籤列最左邊「🏠 封面」；不認得的頁籤名稱也會落到這裡）。內容＝封面照（`trip.cover = {img, credit}`，選填；沒有就用主題色）＋「查看今日行程」大按鈕＋今天（或出發前的 Day 1）前 4 項行程＋航班／住宿／待辦／清單四顆捷徑。封面照放 `img/cover/`，只用自由授權圖，來源寫進 `img/cover/CREDITS.md`。
 - 每日行程手機卡片（v=29）：`schedTable()` 同時輸出卡片（`.sched-cards`，`schedCard()`）與表格（`.table-wrap.sched-wrap`），CSS 在 699px 以下顯示卡片、以上顯示表格。**改每日行程的欄位時兩邊都要改。** 卡片有 `place` 才出現整排寬的「🧭 地圖導航」。
+- 同一天 A/B 方案（v=32，選填）：`days.<id>.plans = {a:{label,title,milestone,plan,transport,spots,alert}, b:{…}}`＋`activePlan`。`sched` 列加 `plan:"a"` 表示只屬於該方案（沒填＝共用）；`route` 點加 `plan`＋`dayId`。切換鈕在行程大綱日卡、簡圖上方與每日行程，選擇存進旅行資料（旅伴同步），瀏覽模式也能切。**讀資料請用 `dayList()`／`schedRows()`／`routePoints()`**，它們會套用目前方案。
+- 行程列參考連結（v=32）：`sched.<id>.link`＋`linkLabel`（時刻表、官方地圖），卡片與表格都會顯示 🔗。
 - `worker/`：Cloudflare Worker 唯讀 API（秘密在 Cloudflare secrets，不在 repo）。
 
 ## 改程式必守的規則

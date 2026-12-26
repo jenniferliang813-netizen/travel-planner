@@ -610,3 +610,20 @@ table.sched td.s-ops { white-space: nowrap; text-align: right; }
   padding: 11px 0; font-size: 16px; font-weight: 700;
 }
 .sc-nav.sc-naver { flex: none; width: 48px; background: #e6f7ec; color: #03a94d; }
+
+/* ============ 同一天的 A/B 方案切換 ============ */
+.plan-switch { display: flex; gap: 8px; margin: 8px 0; }
+.plan-btn {
+  flex: 1; min-width: 0; min-height: 52px; padding: 8px 10px; cursor: pointer; font: inherit; text-align: center;
+  background: var(--card); color: var(--text); border: 1.5px solid var(--line); border-radius: 12px;
+}
+.plan-btn b { display: block; font-size: 15px; }
+.plan-btn small { display: block; font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.plan-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.plan-alert {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; margin: 0 0 10px;
+  padding: 9px 12px; border-radius: 10px; background: var(--brand-soft);
+}
+.plan-map-label { font-size: 13px; font-weight: 700; color: var(--text-dim); }
+.sc-nav.sc-link { background: var(--card); border: 1px solid var(--line); }
+.s-link { display: inline-block; margin-left: 6px; white-space: nowrap; color: var(--brand); }
