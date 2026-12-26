@@ -423,10 +423,20 @@ function openModal(innerHtml, onMount) {
   mask.addEventListener("click", (e) => {
     if (e.target === mask) closeModal();
   });
-  if (onMount) onMount($modalRoot.querySelector(".modal"));
+  const el = $modalRoot.querySelector(".modal");
+  el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeModal));
+  if (onMount) onMount(el);
 }
 function closeModal() {
   $modalRoot.innerHTML = "";
+}
+// Delete button inside an edit modal (absent when adding): confirm → delete that field → close
+function bindDelete(el, sel, path, message) {
+  el.querySelector(sel)?.addEventListener("click", async () => {
+    if (!confirm(message)) return;
+    await store.updateTrip(currentTripId, { [path]: DELETE });
+    closeModal();
+  });
 }
 
 // 勾選藥丸群組（記帳分帳、成員選擇用）
@@ -602,11 +612,10 @@ function openTripLinkModal() {
       <textarea id="tl-text" rows="4" placeholder="https://…/travel-planner/?trip=…"></textarea></div>
     <div class="form-hint">為了安全，首頁只會列出這台裝置開過的旅行；別台裝置要再貼一次連結。</div>
     <div class="btn-row">
-      <button class="btn secondary" id="tl-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="tl-ok">開啟</button>
     </div>
   `, (el) => {
-    el.querySelector("#tl-cancel").addEventListener("click", closeModal);
     el.querySelector("#tl-ok").addEventListener("click", async () => {
       const ids = parseTripIds(el.querySelector("#tl-text").value);
       if (!ids.length) return alert("看不出旅行網址，請整串貼上（含 ?trip= 那段）");
@@ -642,11 +651,10 @@ function openNewTripModal() {
       <div class="field"><label>匯率（1 外幣 = ? 本幣）</label><input id="nt-rate" type="number" inputmode="decimal" step="0.0001" min="0" placeholder="例：36" /></div>
     </div>
     <div class="btn-row">
-      <button class="btn secondary" id="nt-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="nt-save">建立</button>
     </div>
   `, (el) => {
-    el.querySelector("#nt-cancel").addEventListener("click", closeModal);
     el.querySelector("#nt-save").addEventListener("click", async () => {
       const name = el.querySelector("#nt-name").value.trim();
       if (!name) return alert("請填旅行名稱");
@@ -852,11 +860,10 @@ function openCoverModal() {
     <div class="field"><label>照片來源／攝影者（選填）</label><input id="cv-credit" value="${esc(c.credit || "")}" /></div>
     <p class="form-hint">留空＝不放照片，改用這趟旅行的主題色。想換照片可以把圖給 AI，請它放進網站。</p>
     <div class="btn-row">
-      <button class="btn secondary" id="cv-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="cv-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#cv-cancel").addEventListener("click", closeModal);
     el.querySelector("#cv-save").addEventListener("click", async () => {
       const img = el.querySelector("#cv-img").value.trim();
       await store.updateTrip(currentTripId, {
@@ -986,16 +993,11 @@ function openTransitModal(editId) {
     <div class="field"><label>注意事項（一句）</label><input id="tr-tip" value="${esc(t ? t.tip || "" : "")}" placeholder="例：一人一張卡，不能兩人刷同一張" /></div>
     <div class="btn-row">
       ${t ? `<button class="btn danger" id="tr-del">刪除</button>` : ""}
-      <button class="btn secondary" id="tr-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="tr-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#tr-cancel").addEventListener("click", closeModal);
-    el.querySelector("#tr-del")?.addEventListener("click", async () => {
-      if (!confirm(`刪除「${t.title}」？`)) return;
-      await store.updateTrip(currentTripId, { [`transit.${editId}`]: DELETE });
-      closeModal();
-    });
+    if (t) bindDelete(el, "#tr-del", `transit.${editId}`, `刪除「${t.title}」？`);
     el.querySelector("#tr-save").addEventListener("click", async () => {
       const title = el.querySelector("#tr-title").value.trim();
       if (!title) return alert("請填地區");
@@ -1056,11 +1058,10 @@ function openTripInfoModal() {
     <p class="form-hint">設了外幣後，記帳時每筆可選用外幣或本幣輸入，總結一律換算成本幣。改匯率會即時重算所有帳。</p>
     <div class="btn-row">
       <button class="btn danger" id="ti-del">刪除旅行</button>
-      <button class="btn secondary" id="ti-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="ti-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#ti-cancel").addEventListener("click", closeModal);
     el.querySelector("#ti-del").addEventListener("click", async () => {
       if (!confirm(`確定要刪除「${trip.name}」？所有行程、行李、帳目都會消失，無法復原。`)) return;
       await store.deleteTrip(currentTripId);
@@ -1127,7 +1128,7 @@ function openPaxModal(name) {
     <div class="field"><label>回程機場交通（落地後怎麼走）</label><textarea id="fl-back" rows="2" placeholder="例：Skyliner 到上野">${esc(f.backTrans || "")}</textarea></div>
     <div class="field"><label>貴賓室（不使用就留空）</label><input id="fl-lounge" value="${esc(f.lounge || "")}" placeholder="例：環亞貴賓室 T1，龍騰卡" /></div>
     <div class="btn-row">
-      <button class="btn secondary" id="fl-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="fl-save">儲存</button>
     </div>
   `, (el) => {
@@ -1153,7 +1154,6 @@ function openPaxModal(name) {
     legsOf(f).forEach(addLeg);
     el.querySelector("#pax-addleg").addEventListener("click", (e) => { e.preventDefault(); addLeg(); });
 
-    el.querySelector("#fl-cancel").addEventListener("click", closeModal);
     el.querySelector("#fl-save").addEventListener("click", async () => {
       const legsObj = {};
       let order = 0;
@@ -1388,14 +1388,13 @@ function openFoodModal(editId) {
     <div class="field"><label>小圖路徑</label><input id="fd-img" value="${esc(it ? it.img || "" : "")}" placeholder="例：img/food/coddle.jpg（沒有就留空）" /></div>
     <div class="field"><label>列在哪天的行程大綱</label>${daySelect("fd-day", it && it.dayId)}</div>
     <div class="btn-row">
-      <button class="btn secondary" id="fd-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="fd-save">儲存</button>
     </div>
   `, (el) => {
     el.querySelector("#fd-city").addEventListener("change", (e) => {
       el.querySelector("#fd-newcity-wrap").style.display = e.target.value === "__new__" ? "" : "none";
     });
-    el.querySelector("#fd-cancel").addEventListener("click", closeModal);
     el.querySelector("#fd-save").addEventListener("click", async () => {
       const name = el.querySelector("#fd-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1568,14 +1567,13 @@ function openBagItemModal(editId) {
     <div class="field" id="bg-newcat-wrap" style="display:none"><label>新分類名稱</label><input id="bg-newcat" /></div>
     <div class="field"><label>備註</label><input id="bg-note" value="${esc(it ? it.note || "" : "")}" placeholder="例：兩套" /></div>
     <div class="btn-row">
-      <button class="btn secondary" id="bg-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="bg-save">儲存</button>
     </div>
   `, (el) => {
     el.querySelector("#bg-cat").addEventListener("change", (e) => {
       el.querySelector("#bg-newcat-wrap").style.display = e.target.value === "__new__" ? "" : "none";
     });
-    el.querySelector("#bg-cancel").addEventListener("click", closeModal);
     el.querySelector("#bg-save").addEventListener("click", async () => {
       const name = el.querySelector("#bg-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1618,14 +1616,13 @@ function openShopItemModal(editId) {
       .join("")}</select></div>` : ""}
     <div class="field"><label>列在哪天的行程大綱</label>${daySelect("sp-day", it && it.dayId)}</div>
     <div class="btn-row">
-      <button class="btn secondary" id="sp-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="sp-save">儲存</button>
     </div>
   `, (el) => {
     el.querySelector("#sp-cat").addEventListener("change", (e) => {
       el.querySelector("#sp-newcat-wrap").style.display = e.target.value === "__new__" ? "" : "none";
     });
-    el.querySelector("#sp-cancel").addEventListener("click", closeModal);
     el.querySelector("#sp-save").addEventListener("click", async () => {
       const name = el.querySelector("#sp-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1893,16 +1890,11 @@ function openNoteModal(editId) {
     <div class="field"><label>內容（可多行，一行一點）</label><textarea id="nt-body" rows="8">${esc(item ? item.body || "" : "")}</textarea></div>
     <div class="btn-row">
       ${item ? `<button class="btn danger" id="nt-del">刪除</button>` : ""}
-      <button class="btn secondary" id="nt-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="nt-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#nt-cancel").addEventListener("click", closeModal);
-    el.querySelector("#nt-del")?.addEventListener("click", async () => {
-      if (!confirm("刪除這則提醒？")) return;
-      await store.updateTrip(currentTripId, { [`notes.${editId}`]: DELETE });
-      closeModal();
-    });
+    bindDelete(el, "#nt-del", `notes.${editId}`, "刪除這則提醒？");
     el.querySelector("#nt-save").addEventListener("click", async () => {
       const title = el.querySelector("#nt-title").value.trim();
       if (!title) return alert("請填標題");
@@ -2003,19 +1995,14 @@ function openStayModal(editId) {
     <div class="field"><label>訂房／參考連結（選填）</label><input id="st-link" value="${esc(s ? s.link || "" : "")}" placeholder="貼訂房頁網址，卡片上會出現 🔗" /></div>
     <div class="btn-row">
       ${s ? `<button class="btn danger" id="st-del">刪除</button>` : ""}
-      <button class="btn secondary" id="st-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="st-save">儲存</button>
     </div>
   `, (el) => {
     el.querySelector("#st-group").addEventListener("change", (e) => {
       el.querySelector("#st-newgroup-wrap").style.display = e.target.value === "__new__" ? "" : "none";
     });
-    el.querySelector("#st-cancel").addEventListener("click", closeModal);
-    el.querySelector("#st-del")?.addEventListener("click", async () => {
-      if (!confirm("刪除這個住宿候選？")) return;
-      await store.updateTrip(currentTripId, { [`stays.${editId}`]: DELETE });
-      closeModal();
-    });
+    bindDelete(el, "#st-del", `stays.${editId}`, "刪除這個住宿候選？");
     el.querySelector("#st-save").addEventListener("click", async () => {
       const name = el.querySelector("#st-name").value.trim();
       if (!name) return alert("請填住宿名稱");
@@ -2119,11 +2106,10 @@ function openRouteModal() {
       <button class="mini-btn danger" data-del="${i}" title="刪除">🗑️</button>
     </div>`).join("") : `<div class="empty" style="padding:12px">還沒有任何點</div>`}</div>
     <div class="btn-row">
-      <button class="btn secondary" id="rt-close">關閉</button>
+      <button class="btn secondary" data-close>關閉</button>
       <button class="btn" id="rt-add">＋ 新增地點</button>
     </div>
   `, (el) => {
-    el.querySelector("#rt-close").addEventListener("click", closeModal);
     el.querySelector("#rt-add").addEventListener("click", () => openRoutePointModal(-1));
     const swap = async (i, j) => { [pts[i], pts[j]] = [pts[j], pts[i]]; await save(pts); openRouteModal(); };
     el.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => swap(+b.dataset.up, +b.dataset.up - 1)));
@@ -2317,16 +2303,11 @@ function openTodoModal(editId) {
     <div class="field"><label>備註</label><input id="td-note" value="${esc(item ? item.note || "" : "")}" placeholder="例：目標 09:00 場次" /></div>
     <div class="btn-row">
       ${item ? `<button class="btn danger" id="td-del">刪除</button>` : ""}
-      <button class="btn secondary" id="td-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="td-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#td-cancel").addEventListener("click", closeModal);
-    el.querySelector("#td-del")?.addEventListener("click", async () => {
-      if (!confirm("刪除這項待辦？")) return;
-      await store.updateTrip(currentTripId, { [`todos.${editId}`]: DELETE });
-      closeModal();
-    });
+    bindDelete(el, "#td-del", `todos.${editId}`, "刪除這項待辦？");
     el.querySelector("#td-save").addEventListener("click", async () => {
       const text = el.querySelector("#td-text").value.trim();
       if (!text) return alert("請填待辦內容");
@@ -2371,19 +2352,13 @@ function openDayModal(editId) {
     </details>
     <div class="btn-row">
       ${d ? `<button class="btn danger" id="dy-del">刪除這天</button>` : ""}
-      <button class="btn secondary" id="dy-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="dy-save">儲存</button>
     </div>
   `, (el) => {
     bindPills(el);
     const wxPicker = bindPlacePicker(el, "dywx", d && d.wx);
-    el.querySelector("#dy-cancel").addEventListener("click", closeModal);
-    if (d)
-      el.querySelector("#dy-del").addEventListener("click", async () => {
-        if (!confirm(`刪除 Day ${d.n}？（每日行程頁屬於這天的細項會歸到「未分類」）`)) return;
-        await store.updateTrip(currentTripId, { [`days.${editId}`]: DELETE });
-        closeModal();
-      });
+    if (d) bindDelete(el, "#dy-del", `days.${editId}`, `刪除 Day ${d.n}？（每日行程頁屬於這天的細項會歸到「未分類」）`);
     el.querySelector("#dy-save").addEventListener("click", async () => {
       const spots = el.querySelector("#dy-spots").value.split(/[,、，]+/).map((s) => s.trim()).filter(Boolean);
       const travelers = [...el.querySelectorAll('input[name="dy-travelers"]:checked')].map((input) => input.value);
@@ -2724,11 +2699,10 @@ function openSchedModal(editId) {
         .join("")}
     </select></div>
     <div class="btn-row">
-      <button class="btn secondary" id="sc-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="sc-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#sc-cancel").addEventListener("click", closeModal);
     el.querySelector("#sc-save").addEventListener("click", async () => {
       const act = el.querySelector("#sc-act").value.trim();
       if (!act) return alert("請填行程內容");
@@ -2919,7 +2893,7 @@ function openExpenseModal(editId) {
     </div>
     <div class="btn-row">
       ${e ? `<button class="btn danger" id="ex-del">刪除</button>` : ""}
-      <button class="btn secondary" id="ex-cancel">取消</button>
+      <button class="btn secondary" data-close>取消</button>
       <button class="btn" id="ex-save">儲存</button>
     </div>
   `, (el) => {
@@ -2932,13 +2906,7 @@ function openExpenseModal(editId) {
         );
       })
     );
-    el.querySelector("#ex-cancel").addEventListener("click", closeModal);
-    if (e)
-      el.querySelector("#ex-del").addEventListener("click", async () => {
-        if (!confirm(`刪除「${e.desc}」這筆帳？`)) return;
-        await store.updateTrip(currentTripId, { [`exp.${editId}`]: DELETE });
-        closeModal();
-      });
+    if (e) bindDelete(el, "#ex-del", `exp.${editId}`, `刪除「${e.desc}」這筆帳？`);
     el.querySelector("#ex-save").addEventListener("click", async () => {
       const amt = parseFloat(el.querySelector("#ex-amt").value);
       const desc = el.querySelector("#ex-desc").value.trim();
