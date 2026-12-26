@@ -242,7 +242,7 @@ let lastError = "";
 const offlineSaved = new Set(); // trips whose thumbnails were cached this page load (see saveTripImagesOffline)
 
 // 頁面內暫存（切頁籤不重置資料，只是顯示狀態）
-const view = {
+const VIEW_DEFAULTS = {
   bagPerson: null, // 行李頁看誰的勾選
   bagManage: false, // 行李頁管理模式
   bagTab: null, // 行李頁內切換：lug=行李清單、shop=採購清單、food=吃喝；null＝還沒決定（見 bagTabDefault）
@@ -252,6 +252,7 @@ const view = {
   mapQuery: null, // 大綱頁目前地圖查詢字
   schedDay: null, // 每日行程頁目前選的天（dayId 或 "orphan"）
 };
+const view = { ...VIEW_DEFAULTS };
 
 const TABS = [
   { key: "flight", icon: "✈️", label: "航班交通" },
@@ -348,14 +349,7 @@ function onRoute() {
     tripUnsub = null;
     trip = null;
     currentTripId = tripId;
-    view.bagPerson = null;
-    view.bagManage = false;
-    view.bagTab = null;
-    view.outlineTab = "plan";
-    view.todoDoneOpen = false;
-    view.todayScrolled = false;
-    view.mapQuery = null;
-    view.schedDay = null;
+    Object.assign(view, VIEW_DEFAULTS);
     if (tripId) {
       tripUnsub = store.subscribeTrip(tripId, (doc, err) => {
         if (err) lastError = "讀取失敗：" + (err.code || err.message);
@@ -581,8 +575,7 @@ function modeNotice() {
 // =====================================================================
 function renderHome() {
   // 排序：未來/進行中在上（出發日最近的最前）；已結束的變淡、移到最下（最近結束的最前）
-  const d = new Date();
-  const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const todayStr = isoLocal(new Date());
   const endOf = (t) => t.endDate || t.startDate || "";
   const isPast = (t) => endOf(t) && endOf(t) < todayStr;
   const upcoming = trips
@@ -727,6 +720,14 @@ function bagTabDefault() {
   return tripInProgress() ? "shop" : "lug";
 }
 
+const PAGES = {
+  home: { html: pageCover, bind: bindCover },
+  flight: { html: pageFlight, bind: bindFlight },
+  bag: { html: pageBag, bind: bindBag },
+  outline: { html: pageOutline, bind: bindOutline },
+  day: { html: pageDay, bind: bindDay },
+  money: { html: pageMoney, bind: bindMoney },
+};
 function renderTrip(tab) {
   if (view.bagTab === null) view.bagTab = bagTabDefault();
   const tabsHtml = [{ key: "home", icon: "🏠", label: "封面" }, ...TABS].map(
@@ -735,13 +736,7 @@ function renderTrip(tab) {
         <span class="t-icon">${t.icon}</span>${t.label}
       </button>`
   ).join("");
-  let body = "";
-  if (tab === "home") body = pageCover();
-  else if (tab === "flight") body = pageFlight();
-  else if (tab === "bag") body = pageBag();
-  else if (tab === "outline") body = pageOutline();
-  else if (tab === "day") body = pageDay();
-  else if (tab === "money") body = pageMoney();
+  const body = PAGES[tab].html();
 
   $app.innerHTML = `
     ${topbar(trip.name, true)}
@@ -764,29 +759,16 @@ function fabFor(tab) {
 }
 
 function bindTripPage(tab) {
-  const fab = document.getElementById("fab-add");
-  if (fab)
-    fab.addEventListener("click", () => {
-      if (tab === "bag") {
-        if (view.bagTab === "shop") openShopItemModal();
-        else if (view.bagTab === "food") openFoodModal();
-        else openBagItemModal();
-      }
-      else if (tab === "outline") {
-        if (view.outlineTab === "todo") openTodoModal();
-        else if (view.outlineTab === "note") openNoteModal();
-        else if (view.outlineTab === "stay") openStayModal();
-        else openDayModal();
-      }
-      else if (tab === "day") openSchedModal();
-      else if (tab === "money") openExpenseModal();
-    });
-  if (tab === "home") bindCover();
-  else if (tab === "flight") bindFlight();
-  else if (tab === "bag") bindBag();
-  else if (tab === "outline") bindOutline();
-  else if (tab === "day") bindDay();
-  else if (tab === "money") bindMoney();
+  document.getElementById("fab-add")?.addEventListener("click", () => {
+    const add = {
+      bag: { shop: openShopItemModal, food: openFoodModal }[view.bagTab] || openBagItemModal,
+      outline: { todo: openTodoModal, note: openNoteModal, stay: openStayModal }[view.outlineTab] || openDayModal,
+      day: openSchedModal,
+      money: openExpenseModal,
+    }[tab];
+    add();
+  });
+  PAGES[tab].bind();
 }
 
 // ---------------------------------------------------------------------
@@ -917,6 +899,20 @@ function itemsOf(map) {
   return Object.entries(map || {})
     .map(([id, it]) => ({ id, ...it }))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+// [[key, items], ...] in first-seen order
+function groupItems(items, keyOf) {
+  const groups = new Map();
+  items.forEach((it) => groups.set(keyOf(it), [...(groups.get(keyOf(it)) || []), it]));
+  return [...groups];
+}
+// Card head of a shopping / food group: "title｜subtitle" + done count
+function groupHead(name, list) {
+  const [title, ...rest] = name.split("｜");
+  return `<div class="card-head">
+          <h2>${esc(title)}${rest.join("｜") ? `<div class="shop-cat-sub">${esc(rest.join("｜"))}</div>` : ""}</h2>
+          <span class="sub">${list.filter((i) => i.done).length}/${list.length}</span>
+        </div>`;
 }
 // 找某成員的航班區塊（pax key=uid，name 存在值裡，不拿名字當 key）
 function paxEntryOf(name) {
@@ -1250,25 +1246,11 @@ function pageShop() {
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
 
   // items 已依 order 排序 → 用「第一次出現」決定分類順序，剛好等同行程先後
-  const cats = [];
-  items.forEach((it) => {
-    const c = it.cat || "其他";
-    if (!cats.includes(c)) cats.push(c);
-  });
-
-  const groups = cats
-    .map((cat) => {
-      const list = items.filter((it) => (it.cat || "其他") === cat);
-      const parts = cat.split("｜");
-      const sub = parts.slice(1).join("｜");
-      return `<div class="card">
-        <div class="card-head">
-          <h2>${esc(parts[0])}${sub ? `<div class="shop-cat-sub">${esc(sub)}</div>` : ""}</h2>
-          <span class="sub">${list.filter((i) => i.done).length}/${list.length}</span>
-        </div>
+  const groups = groupItems(items, (it) => it.cat || "其他")
+    .map(([cat, list]) => `<div class="card">
+        ${groupHead(cat, list)}
         ${list.map(shopRow).join("")}
-      </div>`;
-    })
+      </div>`)
     .join("");
 
   return `
@@ -1321,25 +1303,14 @@ function foodRow(it) {
 function pageFood() {
   const items = foodItems();
   const done = items.filter((it) => it.done).length;
-  const cities = [];
-  items.forEach((it) => {
-    const c = it.city || "其他";
-    if (!cities.includes(c)) cities.push(c);
-  });
-  const groups = cities
-    .map((city) => {
-      const list = items.filter((it) => (it.city || "其他") === city);
-      const parts = city.split("｜");
-      const sub = parts.slice(1).join("｜");
+  const groups = groupItems(items, (it) => it.city || "其他")
+    .map(([city, list]) => {
       const sections = FOOD_KINDS.map(([k, icon, label]) => {
         const rows = list.filter((it) => it.kind === k);
         return rows.length ? `<div class="food-kind">${icon} ${label}</div>${rows.map(foodRow).join("")}` : "";
       }).join("");
       return `<div class="card">
-        <div class="card-head">
-          <h2>${esc(parts[0])}${sub ? `<div class="shop-cat-sub">${esc(sub)}</div>` : ""}</h2>
-          <span class="sub">${list.filter((i) => i.done).length}/${list.length}</span>
-        </div>
+        ${groupHead(city, list)}
         ${sections}
       </div>`;
     })
@@ -1377,6 +1348,12 @@ function catSelect(id, values, current, newLabel) {
   return `<select id="${id}">${values.map((c) => `<option ${current === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
     <option value="__new__">${newLabel}</option></select>`;
 }
+// Picking the "__new__" option reveals the text field for the new name
+function bindNewOption(el, sel, wrapSel) {
+  el.querySelector(sel).addEventListener("change", (e) => {
+    el.querySelector(wrapSel).style.display = e.target.value === "__new__" ? "" : "none";
+  });
+}
 function daySelect(id, current) {
   return `<select id="${id}"><option value="">（不列在行程大綱）</option>${dayList()
     .map((d) => `<option value="${d.id}" ${current === d.id ? "selected" : ""}>Day ${d.n} ${esc(d.date || "")} ${esc(d.title || "")}</option>`)
@@ -1404,9 +1381,7 @@ function openFoodModal(editId) {
       <button class="btn" id="fd-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#fd-city").addEventListener("change", (e) => {
-      el.querySelector("#fd-newcity-wrap").style.display = e.target.value === "__new__" ? "" : "none";
-    });
+    bindNewOption(el, "#fd-city", "#fd-newcity-wrap");
     el.querySelector("#fd-save").addEventListener("click", async () => {
       const name = el.querySelector("#fd-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1541,9 +1516,7 @@ function openBagItemModal(editId) {
       <button class="btn" id="bg-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#bg-cat").addEventListener("change", (e) => {
-      el.querySelector("#bg-newcat-wrap").style.display = e.target.value === "__new__" ? "" : "none";
-    });
+    bindNewOption(el, "#bg-cat", "#bg-newcat-wrap");
     el.querySelector("#bg-save").addEventListener("click", async () => {
       const name = el.querySelector("#bg-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1590,9 +1563,7 @@ function openShopItemModal(editId) {
       <button class="btn" id="sp-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#sp-cat").addEventListener("change", (e) => {
-      el.querySelector("#sp-newcat-wrap").style.display = e.target.value === "__new__" ? "" : "none";
-    });
+    bindNewOption(el, "#sp-cat", "#sp-newcat-wrap");
     el.querySelector("#sp-save").addEventListener("click", async () => {
       const name = el.querySelector("#sp-name").value.trim();
       if (!name) return alert("請填名稱");
@@ -1914,19 +1885,13 @@ function stayBlock(s) {
 
 function stayCard() {
   const items = stayItems();
-  const groups = [];
-  items.forEach((s) => {
-    const g = s.group || "住宿候選";
-    if (!groups.includes(g)) groups.push(g);
-  });
   return `<div class="card stay-card">
     <div class="card-head">
       <h2>🏨 住宿比較</h2>
       <button class="edit-btn" id="stay-add">＋ 新增</button>
     </div>
     ${items.length ? "" : `<div class="empty">還沒有住宿資料，按「＋ 新增」加第一筆</div>`}
-    ${groups.map((g) => {
-      const list = items.filter((s) => (s.group || "住宿候選") === g);
+    ${groupItems(items, (s) => s.group || "住宿候選").map(([g, list]) => {
       const grid = `<div class="stay-grid">${list.map(stayBlock).join("")}</div>`;
       return list.every((s) => STAY_FOLD.has(s.status))
         ? `<details class="stay-group stay-fold"><summary class="stay-group-title">${esc(g)}（${list.length} 筆，點開看）</summary>${grid}</details>`
@@ -1967,9 +1932,7 @@ function openStayModal(editId) {
       <button class="btn" id="st-save">儲存</button>
     </div>
   `, (el) => {
-    el.querySelector("#st-group").addEventListener("change", (e) => {
-      el.querySelector("#st-newgroup-wrap").style.display = e.target.value === "__new__" ? "" : "none";
-    });
+    bindNewOption(el, "#st-group", "#st-newgroup-wrap");
     bindDelete(el, "#st-del", `stays.${editId}`, "刪除這個住宿候選？");
     el.querySelector("#st-save").addEventListener("click", async () => {
       const name = el.querySelector("#st-name").value.trim();
@@ -2218,7 +2181,7 @@ function bindOutline() {
   onClick("[data-spot]", (b) => {
     if (hasRoute) {
       // 簡圖模式：點地點直接開 Google Maps（新分頁/App）
-      window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(b.dataset.spot), "_blank", "noopener");
+      window.open(gmapUrl(b.dataset.spot), "_blank", "noopener");
       return;
     }
     view.mapQuery = b.dataset.spot;
