@@ -889,15 +889,19 @@ function flightSeg(seg, fallback) {
   </div>`;
 }
 
+// {id: {...}} map → array with ids, sorted by order
+function itemsOf(map) {
+  return Object.entries(map || {})
+    .map(([id, it]) => ({ id, ...it }))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
 // 找某成員的航班區塊（pax key=uid，name 存在值裡，不拿名字當 key）
 function paxEntryOf(name) {
   return Object.entries(trip.pax || {}).find(([, p]) => p && p.name === name) || null;
 }
 // 某人的額外航段（依 order 排）
 function legsOf(pax) {
-  return Object.entries((pax && pax.legs) || {})
-    .map(([id, l]) => ({ id, ...l }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return itemsOf(pax && pax.legs);
 }
 
 // 單一旅客的航班卡（去程／回程／額外航段／機場交通／貴賓室）
@@ -955,11 +959,7 @@ function pageFlight() {
 }
 
 // ---- 各地交通（trip.transit = {<uid>: {title, card, modes, tip, order}}）----
-function transitItems() {
-  return Object.entries(trip.transit || {})
-    .map(([id, t]) => ({ id, ...t }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function transitItems() { return itemsOf(trip.transit); }
 function transitCard() {
   const items = transitItems();
   if (!items.length) return "";
@@ -1186,17 +1186,8 @@ function openPaxModal(name) {
 // ---------------------------------------------------------------------
 const CAT_ORDER = ["證件", "衣物", "電子", "盥洗", "藥品", "其他"];
 
-function bagItems() {
-  return Object.entries(trip.luggage || {})
-    .map(([id, it]) => ({ id, ...it }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
-
-function shopItems() {
-  return Object.entries(trip.shopping || {})
-    .map(([id, it]) => ({ id, ...it }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function bagItems() { return itemsOf(trip.luggage); }
+function shopItems() { return itemsOf(trip.shopping); }
 
 // 行李頁頂部的「行李｜採購｜吃喝」切換鈕
 function bagTabSwitch() {
@@ -1298,11 +1289,7 @@ const FOOD_KINDS = [
 ];
 const FOOD_ICON = Object.fromEntries(FOOD_KINDS.map(([k, icon]) => [k, icon]));
 
-function foodItems() {
-  return Object.entries(trip.food || {})
-    .map(([id, it]) => ({ id, ...it }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function foodItems() { return itemsOf(trip.food); }
 
 function foodRow(it) {
   return `<div class="lug-item ${it.done ? "checked" : ""}">
@@ -1828,11 +1815,7 @@ function statusBadge(status) {
   return `<span class="status-badge status-${status.replaceAll(" ", "-")}">${STATUS_LABELS[status]}</span>`;
 }
 
-function todoItems() {
-  return Object.entries(trip.todos || {})
-    .map(([id, item]) => ({ id, ...item }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function todoItems() { return itemsOf(trip.todos); }
 
 function todoCard() {
   const items = todoItems();
@@ -1882,11 +1865,7 @@ function outlineTabSwitch() {
 }
 
 // ---- 提醒與備註卡（trip.notes = { <uid>: {title, body, order} }；沒有就不顯示）----
-function noteItems() {
-  return Object.entries(trip.notes || {})
-    .map(([id, n]) => ({ id, ...n }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function noteItems() { return itemsOf(trip.notes); }
 // Escape text, then turn bare http(s) URLs into clickable links (note bodies are plain text).
 function linkify(text) {
   return esc(text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
@@ -1952,11 +1931,7 @@ const STAY_STATUS = {
 };
 const STAY_FOLD = new Set(["cancel", "dropped"]); // groups made only of these start collapsed
 
-function stayItems() {
-  return Object.entries(trip.stays || {})
-    .map(([id, s]) => ({ id, ...s }))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-}
+function stayItems() { return itemsOf(trip.stays); }
 
 function stayBlock(s) {
   const st = STAY_STATUS[s.status] || null;
